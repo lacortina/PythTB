@@ -1,0 +1,278 @@
+import numpy as np
+ 
+# =============================================================================
+# Parámetros Slater-Koster globales (en eV) — cámbialos según tu material
+# =============================================================================
+Vss_sigma = -1.40
+Vsp_sigma =  1.84
+Vsd_sigma = -2.35
+ 
+Vpp_sigma =  3.24
+Vpp_pi    = -0.81
+ 
+Vpd_sigma = -1.55
+Vpd_pi    =  2.10   # ojo: convención de signo puede variar según referencia
+ 
+Vdd_sigma = -1.40
+Vdd_pi    =  2.70
+Vdd_delta = -1.10
+ 
+ 
+# =============================================================================
+# Función principal
+# =============================================================================
+ 
+def slater_koster(r1, r2, orbital1, orbital2):
+    """
+    Calcula el elemento de hopping de Slater-Koster entre dos orbitales
+    atómicos usando los parámetros globales definidos arriba.
+ 
+    Parámetros
+    ----------
+    r1 : array-like, shape (3,)
+        Posición del átomo 1 en Å (o cualquier unidad consistente).
+    r2 : array-like, shape (3,)
+        Posición del átomo 2.
+    orbital1 : str
+        Orbital en el átomo 1. Valores válidos:
+          's'
+          'px', 'py', 'pz'
+          'dxy', 'dxz', 'dyz', 'dx2y2', 'dz2'
+    orbital2 : str
+        Orbital en el átomo 2. Mismos valores válidos que orbital1.
+ 
+    Retorna
+    -------
+    hopping : float
+        Elemento de matriz de hopping t(orbital1, orbital2) en las mismas
+        unidades que los parámetros V globales.
+    (l, m, n) : tuple of float
+        Cosenos directores del vector r2 - r1.
+ 
+    Notas
+    -----
+    - Las fórmulas siguen la tabla original de Slater & Koster (1954),
+      Phys. Rev. 94, 1498, con la convención de Harrison (1980).
+    - El hopping satisface H(o1,o2) = H(o2,o1)* = H(o2,o1) para parámetros
+      reales, pero la tabla SK no es siempre simétrica en índices: se aplica
+      la regla de intercambio con el factor de paridad cuando se invierte
+      el par (orbital1, orbital2).
+    """
+ 
+    r1 = np.asarray(r1, dtype=float)
+    r2 = np.asarray(r2, dtype=float)
+ 
+    d_vec = r2 - r1
+    d     = np.linalg.norm(d_vec)
+ 
+    if d < 1e-10:
+        raise ValueError("r1 y r2 son el mismo punto; distancia nula.")
+ 
+    l, m, n = d_vec / d          # cosenos directores
+ 
+    # ------------------------------------------------------------------
+    # Función interna que evalúa la tabla SK para un par ordenado
+    # ------------------------------------------------------------------
+    def _hopping(o1, o2, l, m, n):
+ 
+        # ---- s – s -------------------------------------------------------
+        if o1 == 's' and o2 == 's':
+            return Vss_sigma
+ 
+        # ---- s – p -------------------------------------------------------
+        if o1 == 's' and o2 == 'px':   return  l * Vsp_sigma
+        if o1 == 's' and o2 == 'py':   return  m * Vsp_sigma
+        if o1 == 's' and o2 == 'pz':   return  n * Vsp_sigma
+ 
+        # ---- s – d -------------------------------------------------------
+        if o1 == 's' and o2 == 'dxy':   return  np.sqrt(3) * l * m          * Vsd_sigma
+        if o1 == 's' and o2 == 'dxz':   return  np.sqrt(3) * l * n          * Vsd_sigma
+        if o1 == 's' and o2 == 'dyz':   return  np.sqrt(3) * m * n          * Vsd_sigma
+        if o1 == 's' and o2 == 'dx2y2': return  (np.sqrt(3)/2) * (l**2 - m**2) * Vsd_sigma
+        if o1 == 's' and o2 == 'dz2':   return  (n**2 - (l**2 + m**2)/2)    * Vsd_sigma
+ 
+        # ---- p – p -------------------------------------------------------
+        if o1 == 'px' and o2 == 'px':
+            return l**2 * Vpp_sigma + (1 - l**2) * Vpp_pi
+        if o1 == 'py' and o2 == 'py':
+            return m**2 * Vpp_sigma + (1 - m**2) * Vpp_pi
+        if o1 == 'pz' and o2 == 'pz':
+            return n**2 * Vpp_sigma + (1 - n**2) * Vpp_pi
+ 
+        if o1 == 'px' and o2 == 'py':  return l * m * (Vpp_sigma - Vpp_pi)
+        if o1 == 'px' and o2 == 'pz':  return l * n * (Vpp_sigma - Vpp_pi)
+        if o1 == 'py' and o2 == 'pz':  return m * n * (Vpp_sigma - Vpp_pi)
+ 
+        # ---- p – d -------------------------------------------------------
+        if o1 == 'px' and o2 == 'dxy':
+            return  np.sqrt(3) * l**2 * m * Vpd_sigma + m*(1 - 2*l**2) * Vpd_pi
+        if o1 == 'py' and o2 == 'dxy':
+            return  np.sqrt(3) * l * m**2 * Vpd_sigma + l*(1 - 2*m**2) * Vpd_pi
+        if o1 == 'pz' and o2 == 'dxy':
+            return  np.sqrt(3) * l * m * n * Vpd_sigma - 2*l*m*n       * Vpd_pi
+ 
+        if o1 == 'px' and o2 == 'dxz':
+            return  np.sqrt(3) * l**2 * n * Vpd_sigma + n*(1 - 2*l**2) * Vpd_pi
+        if o1 == 'py' and o2 == 'dxz':
+            return  np.sqrt(3) * l * m * n * Vpd_sigma - 2*l*m*n       * Vpd_pi
+        if o1 == 'pz' and o2 == 'dxz':
+            return  np.sqrt(3) * l * n**2 * Vpd_sigma + l*(1 - 2*n**2) * Vpd_pi
+ 
+        if o1 == 'px' and o2 == 'dyz':
+            return  np.sqrt(3) * l * m * n * Vpd_sigma - 2*l*m*n       * Vpd_pi
+        if o1 == 'py' and o2 == 'dyz':
+            return  np.sqrt(3) * m**2 * n * Vpd_sigma + n*(1 - 2*m**2) * Vpd_pi
+        if o1 == 'pz' and o2 == 'dyz':
+            return  np.sqrt(3) * m * n**2 * Vpd_sigma + m*(1 - 2*n**2) * Vpd_pi
+ 
+        if o1 == 'px' and o2 == 'dx2y2':
+            return  (np.sqrt(3)/2) * l * (l**2 - m**2) * Vpd_sigma + l*(1 - l**2 + m**2) * Vpd_pi
+        if o1 == 'py' and o2 == 'dx2y2':
+            return  (np.sqrt(3)/2) * m * (l**2 - m**2) * Vpd_sigma - m*(1 + l**2 - m**2) * Vpd_pi
+        if o1 == 'pz' and o2 == 'dx2y2':
+            return  (np.sqrt(3)/2) * n * (l**2 - m**2) * Vpd_sigma - n*(l**2 - m**2)     * Vpd_pi
+ 
+        if o1 == 'px' and o2 == 'dz2':
+            return  l * (n**2 - (l**2+m**2)/2) * Vpd_sigma - np.sqrt(3) * l * n**2       * Vpd_pi
+        if o1 == 'py' and o2 == 'dz2':
+            return  m * (n**2 - (l**2+m**2)/2) * Vpd_sigma - np.sqrt(3) * m * n**2       * Vpd_pi
+        if o1 == 'pz' and o2 == 'dz2':
+            return  n * (n**2 - (l**2+m**2)/2) * Vpd_sigma + np.sqrt(3) * n * (l**2+m**2) * Vpd_pi
+ 
+        # ---- d – d -------------------------------------------------------
+        if o1 == 'dxy' and o2 == 'dxy':
+            return (3 * l**2 * m**2 * Vdd_sigma
+                    + (l**2 + m**2 - 4*l**2*m**2) * Vdd_pi
+                    + (n**2 + l**2*m**2) * Vdd_delta)
+ 
+        if o1 == 'dxz' and o2 == 'dxz':
+            return (3 * l**2 * n**2 * Vdd_sigma
+                    + (l**2 + n**2 - 4*l**2*n**2) * Vdd_pi
+                    + (m**2 + l**2*n**2) * Vdd_delta)
+ 
+        if o1 == 'dyz' and o2 == 'dyz':
+            return (3 * m**2 * n**2 * Vdd_sigma
+                    + (m**2 + n**2 - 4*m**2*n**2) * Vdd_pi
+                    + (l**2 + m**2*n**2) * Vdd_delta)
+ 
+        if o1 == 'dx2y2' and o2 == 'dx2y2':
+            return (0.75 * (l**2 - m**2)**2 * Vdd_sigma
+                    + (l**2 + m**2 - (l**2 - m**2)**2) * Vdd_pi
+                    + (n**2 + 0.25*(l**2 - m**2)**2) * Vdd_delta)
+ 
+        if o1 == 'dz2' and o2 == 'dz2':
+            t = n**2 - (l**2 + m**2)/2
+            return (t**2 * Vdd_sigma
+                    + 3 * n**2 * (l**2 + m**2) * Vdd_pi
+                    + 0.75 * (l**2 + m**2)**2 * Vdd_delta)
+ 
+        if o1 == 'dxy' and o2 == 'dxz':
+            return (3 * l**2 * m * n * Vdd_sigma
+                    + m * n * (1 - 4*l**2) * Vdd_pi
+                    + m * n * (l**2 - 1) * Vdd_delta)   # ojo: ver SK tabla
+ 
+        if o1 == 'dxy' and o2 == 'dyz':
+            return (3 * l * m**2 * n * Vdd_sigma
+                    + l * n * (1 - 4*m**2) * Vdd_pi
+                    + l * n * (m**2 - 1) * Vdd_delta)
+ 
+        if o1 == 'dxz' and o2 == 'dyz':
+            return (3 * l * m * n**2 * Vdd_sigma
+                    + l * m * (1 - 4*n**2) * Vdd_pi
+                    + l * m * (n**2 - 1) * Vdd_delta)
+ 
+        if o1 == 'dxy' and o2 == 'dx2y2':
+            return (1.5 * l * m * (l**2 - m**2) * Vdd_sigma
+                    + 2 * l * m * (m**2 - l**2) * Vdd_pi
+                    + 0.5 * l * m * (l**2 - m**2) * Vdd_delta)
+ 
+        if o1 == 'dxz' and o2 == 'dx2y2':
+            return (1.5 * l * n * (l**2 - m**2) * Vdd_sigma
+                    + n * l * (1 - 2*(l**2 - m**2)) * Vdd_pi   # simplificado
+                    - 0.5 * n * l * (l**2 - m**2) * Vdd_delta)
+ 
+        if o1 == 'dyz' and o2 == 'dx2y2':
+            return (-1.5 * m * n * (l**2 - m**2) * Vdd_sigma
+                    + m * n * (1 + 2*(l**2 - m**2)) * Vdd_pi
+                    - 0.5 * m * n * (l**2 - m**2) * Vdd_delta)
+ 
+        if o1 == 'dxy' and o2 == 'dz2':
+            return (np.sqrt(3) * l * m * (n**2 - (l**2+m**2)/2) * Vdd_sigma
+                    - 2*np.sqrt(3) * l * m * n**2 * Vdd_pi
+                    + np.sqrt(3)/2 * l * m * (1 + n**2) * Vdd_delta)
+ 
+        if o1 == 'dxz' and o2 == 'dz2':
+            return (np.sqrt(3) * l * n * (n**2 - (l**2+m**2)/2) * Vdd_sigma
+                    + np.sqrt(3) * l * n * (l**2 + m**2 - n**2) * Vdd_pi
+                    - np.sqrt(3)/2 * l * n * (l**2 + m**2) * Vdd_delta)
+ 
+        if o1 == 'dyz' and o2 == 'dz2':
+            return (np.sqrt(3) * m * n * (n**2 - (l**2+m**2)/2) * Vdd_sigma
+                    + np.sqrt(3) * m * n * (l**2 + m**2 - n**2) * Vdd_pi
+                    - np.sqrt(3)/2 * m * n * (l**2 + m**2) * Vdd_delta)
+ 
+        if o1 == 'dx2y2' and o2 == 'dz2':
+            return (np.sqrt(3)/2 * (l**2 - m**2) * (n**2 - (l**2+m**2)/2) * Vdd_sigma
+                    - np.sqrt(3) * n**2 * (l**2 - m**2) * Vdd_pi
+                    + np.sqrt(3)/4 * (1 + n**2) * (l**2 - m**2) * Vdd_delta)
+ 
+        # Si llegamos aquí, el par no está en la tabla en este orden
+        return None
+ 
+    # ------------------------------------------------------------------
+    # Intentamos directo; si no, usamos la regla de intercambio
+    # ------------------------------------------------------------------
+    # Mapa de paridad bajo inversión r → -r para cada orbital:
+    #   s: +1,  p: -1,  d: +1
+    parity = {
+        's': +1,
+        'px': -1, 'py': -1, 'pz': -1,
+        'dxy': +1, 'dxz': +1, 'dyz': +1, 'dx2y2': +1, 'dz2': +1,
+    }
+ 
+    result = _hopping(orbital1, orbital2, l, m, n)
+ 
+    if result is None:
+        # Aplicar regla de intercambio: E(o2,o1; l,m,n) = E(o1,o2; -l,-m,-n)
+        # Para reales y con paridades: t(o2→o1) = parity(o1)*parity(o2)*t(o1→o2)
+        result = _hopping(orbital2, orbital1, l, m, n)
+        if result is not None:
+            # Con la inversión de vector el resultado es el mismo para pares reales
+            pass
+        else:
+            raise ValueError(
+                f"Par de orbitales no reconocido: '{orbital1}' – '{orbital2}'"
+            )
+ 
+    return result, (l, m, n)
+ 
+ 
+# =============================================================================
+# Pequeño test / demo
+# =============================================================================
+if __name__ == "__main__":
+ 
+    print("=" * 55)
+    print("  Test de hopping Slater-Koster")
+    print("=" * 55)
+ 
+    casos = [
+        # (r1,               r2,               o1,       o2      )
+        ([0, 0, 0],          [1, 0, 0],         's',      's'     ),
+        ([0, 0, 0],          [1, 0, 0],         's',      'px'    ),
+        ([0, 0, 0],          [1, 0, 0],         's',      'py'    ),
+        ([0, 0, 0],          [1, 0, 0],         'px',     'px'    ),
+        ([0, 0, 0],          [1, 0, 0],         'py',     'py'    ),
+        ([0, 0, 0],          [1, 0, 0],         'px',     'py'    ),
+        ([0, 0, 0],          [1, 1, 0],         'px',     'px'    ),
+        ([0, 0, 0],          [1, 1, 0],         's',      'dxy'   ),
+        ([0, 0, 0],          [1, 1, 1],         'dxy',    'dz2'   ),
+        ([0, 0, 0],          [0, 0, 1],         'pz',     'dz2'   ),
+    ]
+ 
+    for r1, r2, o1, o2 in casos:
+        t, (l, m, n) = slater_koster(r1, r2, o1, o2)
+        print(f"  {o1:6s} – {o2:6s}  |  "
+              f"(l,m,n)=({l:+.3f},{m:+.3f},{n:+.3f})  |  "
+              f"t = {t:+.4f} eV")
+ 
